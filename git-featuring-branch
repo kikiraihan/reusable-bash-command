@@ -3551,6 +3551,372 @@ _gfblarkbranch() {
 (( $+functions[compdef] )) && compdef _gfblarkbranch gfblarkbranch
 
 # ════════════════════════════════════════════════════════════════════
+# gfbrel — cari branch "kembaran" di project lain (fitur lintas repo)
+# Untuk deliver/deploy fitur yang menyentuh beberapa repo: cek repo lain
+# punya branch dengan nama / ID ticket yang sama, lengkap dengan buktinya.
+#   gfbrel                  → pakai nama branch aktif
+#   gfbrel 24095231         → ID ticket / keyword / nama branch
+#   gfbrel -f               → fetch origin semua repo dulu
+#   gfbrel -i pg,mono       → repo tertentu saja
+# ════════════════════════════════════════════════════════════════════
+_gfbrel_usage() {
+  _gfb_head "gfbrel" "branch terkait di project lain"
+  _gfb_sec "Untuk apa"
+  _gfb_text "Fitur lintas repo biasanya punya branch dengan nama/ID ticket yang sama"
+  _gfb_text "di tiap repo. gfbrel mencarinya di repo lain (lokal + origin) dan"
+  _gfb_text "menampilkan buktinya, supaya deliver/deploy tidak ada yang tertinggal."
+  _gfb_sec "Pemakaian"
+  _gfb_use "gfbrel [-f] [-a] [-i repo,...] [branch | keyword | ID]"
+  _gfb_sec "Argumen"
+  _gfb_opt "[branch|keyword]" "default: branch aktif (@ juga boleh)"
+  _gfb_sec "Opsi"
+  _gfb_opt "-f, --fetch" "fetch origin semua repo dulu (lebih lambat, lebih update)"
+  _gfb_opt "-a, --all" "tampilkan semua kandidat lemah (default maks 3 per repo)"
+  _gfb_opt "-i, --in <repo,..>" "repo tertentu saja (alias .gfbwt-ws / nama folder)"
+  _gfb_opt "-h, --help" "bantuan ini"
+  _gfb_note "flag pendek bisa digabung: -fa"
+  _gfb_sec "Cara mencocokkan"
+  _gfb_note "✓ kuat : nama sama persis, ID ticket sama (24095231 / SP-900),"
+  _gfb_note "         atau nama sama dengan prefix beda (kiki/feat/X vs dhany/feat/X)"
+  _gfb_note "~ lemah: hanya kata yang mirip, atau sudah ada di base & commit"
+  _gfb_note "         terakhir > 14 hari (kemungkinan branch lama)"
+  _gfb_sec "Repo yang dicari"
+  _gfb_note "workspace .gfbwt-ws → semua repo di dalamnya; selain itu semua repo git"
+  _gfb_note "yang bersebelahan dengan repo utama ini. Repo ini sendiri dilewati."
+  _gfb_sec "Contoh"
+  _gfb_ex "gfbrel" "pakai branch aktif"
+  _gfb_ex "gfbrel -f 24095231" "fetch dulu, cari ID ticket"
+  _gfb_ex "gfbrel -i pg,mono" "hanya 2 repo"
+  print
+}
+
+# Kata penting dari bagian terakhir nama branch → $reply (tanpa subshell)
+#   kiki/feat/PPOB-Biller-V2-Enhancement-24095231 → ppob biller enhancement
+_gfbrel_words() {
+  reply=()
+  local w s=${${1##*/}:l}
+  s=${s//[_. ]/-}
+  for w in ${(s:-:)s}; do
+    (( ${#w} >= 3 )) || continue
+    [[ "$w" == <-> ]] && continue
+    case $w in
+      feat|feature|fix|hotfix|bugfix|chore|refactor|docs|test|tests|release|update|add|new|and|the|for) continue ;;
+    esac
+    (( ${reply[(Ie)$w]} )) || reply+=("$w")
+  done
+}
+
+gfbrel() {
+  local kw="" only="" do_fetch=false show_all=false explicit=false i c
+  local -a extra_args=()
+  while [[ "$#" -gt 0 ]]; do
+    case $1 in
+      -h|--help) _gfbrel_usage; return 0 ;;
+      --fetch) do_fetch=true ;;
+      --all) show_all=true ;;
+      --in=*) only=${1#--in=} ;;
+      -i|--in)
+        [ -n "$2" ] || { _gfb_bad gfbrel "$1 butuh nama repo (mis. -i pg,mono)."; return 1; }
+        only=$2; shift ;;
+      --*) _gfb_bad gfbrel "Flag tidak dikenal: $1"; return 1 ;;
+      -?*)
+        for (( i = 2; i <= ${#1}; i++ )); do
+          c=${1[i]}
+          case $c in
+            f) do_fetch=true ;;
+            a) show_all=true ;;
+            h) _gfbrel_usage; return 0 ;;
+            *) _gfb_bad gfbrel "Flag tidak dikenal: -$c (dari $1)"; return 1 ;;
+          esac
+        done
+        ;;
+      *) if [ -z "$kw" ]; then kw=$1; else extra_args+=("$1"); fi ;;
+    esac
+    shift
+  done
+  if (( ${#extra_args} )); then
+    _gfb_bad gfbrel "Argumen berlebih: ${extra_args[*]}"
+    return 1
+  fi
+  _gfb_repo || return 1
+  if [[ -z "$kw" || "$kw" == @ || "$kw" == . ]]; then
+    kw=$(_gfb_cur)
+    if [[ -z "$kw" || "$kw" == HEAD ]]; then
+      _gfb_err "Sedang detached HEAD, isi nama branch / keyword."
+      return 1
+    fi
+  else
+    explicit=true
+  fi
+
+  local B D N G R Y C M; _gfb_pal
+  local me_main d w
+  me_main=$(_gfbwt_main) || return 1
+
+  # ── Kunci pencarian: nama utuh, ID ticket, bagian terakhir, kata penting ──
+  local kl=${kw:l} kcore=${${kw##*/}:l}
+  local -a ids kwords
+  ids=(${(f)"$(print -r -- "$kw" | grep -oE '[0-9]{5,}|[A-Z]{2,6}-[0-9]+')"})
+  _gfbrel_words "$kw"; kwords=("${reply[@]}")
+
+  # ── Repo yang dicari: workspace .gfbwt-ws, atau repo sebelah ──
+  local ws=""
+  local -a ws_alias ws_repo ws_base dirs labels aliases bases
+  if ws=$(_gfbwt_ws_find) || ws=$(_gfbwt_wsroot); then
+    _gfbwt_ws_conf "$ws"
+    for (( i = 1; i <= ${#ws_repo}; i++ )); do
+      d="$ws/${ws_repo[i]}"
+      [[ "${d:A}" == "${me_main:A}" ]] && continue
+      git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || continue
+      dirs+=("$d") labels+=("${ws_repo[i]}") aliases+=("${ws_alias[i]}") bases+=("${ws_base[i]}")
+    done
+  else
+    ws=""
+    for d in "${me_main:h}"/*(N/); do
+      [[ "${d:A}" == "${me_main:A}" ]] && continue
+      [[ -e "$d/.git" ]] || continue
+      dirs+=("$d") labels+=("${d:t}") aliases+=("") bases+=("")
+    done
+  fi
+
+  # ── -i: saring repo (alias/nama persis dulu, baru sebagian nama) ──
+  if [ -n "$only" ]; then
+    local -a k_dirs=() k_labels=() k_aliases=() k_bases=() hits
+    for w in ${(s:,:)only}; do
+      hits=()
+      for (( i = 1; i <= ${#dirs}; i++ )); do
+        [[ "$w" == "${aliases[i]}" || "$w" == "${labels[i]}" ]] && hits+=($i)
+      done
+      if (( ${#hits} == 0 )); then
+        for (( i = 1; i <= ${#dirs}; i++ )); do
+          [[ "${labels[i]}" == *"$w"* ]] && hits+=($i)
+        done
+      fi
+      (( ${#hits} )) || _gfb_warn "Repo tidak dikenal: $w"
+      for i in "${hits[@]}"; do
+        (( ${k_dirs[(Ie)${dirs[i]}]} )) && continue
+        k_dirs+=("${dirs[i]}") k_labels+=("${labels[i]}") k_aliases+=("${aliases[i]}") k_bases+=("${bases[i]}")
+      done
+    done
+    dirs=("${k_dirs[@]}") labels=("${k_labels[@]}") aliases=("${k_aliases[@]}") bases=("${k_bases[@]}")
+  fi
+  if (( ${#dirs} == 0 )); then
+    _gfb_err "Tidak ada repo lain untuk dicari."
+    return 1
+  fi
+
+  _gfb_head "gfbrel" "branch terkait di project lain"
+  _gfb_kv "cari" "${B}$kw${N}"
+  local keys=""
+  (( ${#ids} )) && keys="ID ${(j:, :)ids}"
+  (( ${#kwords} )) && keys+="${keys:+ · }kata: ${(j: :)kwords}"
+  [ -n "$keys" ] && _gfb_kv "kunci" "$keys"
+  if [ -n "$ws" ]; then
+    _gfb_kv "repo" "${#dirs} repo workspace ${D}(${ws/#$HOME/~})${N}"
+  else
+    _gfb_kv "repo" "${#dirs} repo di sebelah ${D}(${${me_main:h}/#$HOME/~})${N}"
+  fi
+  $do_fetch || _gfb_kv "fetch" "${D}tidak — tambah -f untuk data origin terbaru${N}"
+
+  if $do_fetch; then
+    setopt localoptions nomonitor nonotify
+    print
+    _gfb_step "Fetch origin (${#dirs} repo)"
+    for d in "${dirs[@]}"; do git -C "$d" fetch -q --prune origin >/dev/null 2>&1 & done
+    wait
+    _gfb_unwait
+  fi
+
+  # ── Cari per repo ──
+  local -a misses=() weak_repos=() hit_aliases=() picks=() strong_names=() order sorted wt_path wt_branch wt_head wt_flag
+  local -A has_local has_remote sc why
+  local total=0 r ref name lname lcore score reason n id lid k b
+  local base_ref me h author when ct subj loc wt_note status_txt mark strong merged ahead shown hidden repo_strong
+  zmodload -F zsh/datetime p:EPOCHSECONDS 2>/dev/null
+  local now=$EPOCHSECONDS
+
+  for (( r = 1; r <= ${#dirs}; r++ )); do
+    d=${dirs[r]}
+    has_local=() has_remote=() sc=() why=() order=()
+
+    for ref in ${(f)"$(git -C "$d" for-each-ref --sort=-committerdate --format='%(refname)' refs/heads refs/remotes/origin 2>/dev/null)"}; do
+      case $ref in
+        refs/heads/*) name=${ref#refs/heads/} ;;
+        refs/remotes/origin/HEAD) continue ;;
+        *) name=${ref#refs/remotes/origin/} ;;
+      esac
+
+      if (( ! ${+sc[$name]} )); then
+        lname=${name:l} lcore=${${name:l}##*/} score=0 reason=""
+        if [[ "$lname" == "$kl" ]]; then
+          score=100 reason="nama sama persis"
+        else
+          for id in "${ids[@]}"; do
+            lid=${id:l}
+            if [[ "$lid" == <-> ]]; then
+              [[ "$lname" =~ "(^|[^0-9])${lid}([^0-9]|\$)" ]] && { score=90 reason="ID $id sama"; break; }
+            else
+              [[ "$lname" =~ "(^|[^a-z0-9])${lid}([^0-9]|\$)" ]] && { score=90 reason="ID $id sama"; break; }
+            fi
+          done
+          if (( ! score && ${#kcore} >= 5 )) && [[ "$lcore" == "$kcore" ]]; then
+            score=80 reason="nama sama, prefix beda"
+          fi
+          if (( ! score && ${#kwords} >= 2 )); then
+            _gfbrel_words "$name"; n=0
+            for w in "${reply[@]}"; do (( ${kwords[(Ie)$w]} )) && (( ++n )); done
+            (( n >= 2 && n * 2 >= ${#kwords} )) && { score=$(( 10 + n )) reason="$n/${#kwords} kata mirip"; }
+          fi
+          if (( ! score && ${#ids} == 0 && ${#kl} >= 3 )) && $explicit && [[ "$kl" != */* && "$lname" == *"$kl"* ]]; then
+            score=5 reason="memuat \"$kw\""
+          fi
+        fi
+        sc[$name]=$score why[$name]=$reason
+        (( score )) && order+=("$name")
+      fi
+      (( ${sc[$name]} )) || continue
+      if [[ $ref == refs/heads/* ]]; then has_local[$name]=1; else has_remote[$name]=1; fi
+    done
+
+    if (( ${#order} == 0 )); then
+      misses+=("${aliases[r]:-${labels[r]}}")
+      continue
+    fi
+
+    # Skor tertinggi dulu, lalu commit terbaru (urutan for-each-ref)
+    sorted=()
+    for (( i = 1; i <= ${#order}; i++ )); do
+      sorted+=("${(l:3::0:)$(( 999 - ${sc[${order[i]}]} ))}:${(l:5::0:)i}:${order[i]}")
+    done
+    sorted=(${(o)sorted})
+
+    # Base: kolom .gfbwt-ws → origin/develop → origin/HEAD → main/master
+    base_ref=""
+    for b in "${bases[r]}" develop; do
+      [ -n "$b" ] && git -C "$d" rev-parse -q --verify "origin/$b" >/dev/null && { base_ref="origin/$b"; break; }
+    done
+    [ -z "$base_ref" ] && base_ref=$(git -C "$d" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
+    if [ -z "$base_ref" ]; then
+      for b in main master; do
+        git -C "$d" rev-parse -q --verify "origin/$b" >/dev/null && { base_ref="origin/$b"; break; }
+      done
+    fi
+    me=$(git -C "$d" config user.name)
+    _gfbwt_load "$d"
+
+    _gfb_sec "${labels[r]}" "${aliases[r]:+${aliases[r]} · }${#order} kandidat${base_ref:+ · base ${base_ref#origin/}}"
+    shown=0 hidden=0 repo_strong=false
+
+    for k in "${sorted[@]}"; do
+      name=${${k#*:}#*:}
+      score=${sc[$name]}
+      ref=$name
+      (( ${+has_local[$name]} )) || ref="origin/$name"
+
+      IFS=$'\t' read -r h author ct when subj <<< "$(git -C "$d" log -1 --format='%h%x09%an%x09%ct%x09%cr%x09%s' "$ref" 2>/dev/null)"
+
+      merged=false ahead=""
+      if [ -n "$base_ref" ]; then
+        if git -C "$d" merge-base --is-ancestor "$ref" "$base_ref" 2>/dev/null; then
+          merged=true
+        else
+          ahead=$(git -C "$d" rev-list --count "$base_ref..$ref" 2>/dev/null)
+        fi
+      fi
+
+      strong=false
+      (( score >= 80 )) && strong=true
+      if $strong && $merged && (( now - ${ct:-0} > 14 * 86400 )); then
+        strong=false reason="${why[$name]}, tapi kemungkinan branch lama"
+      else
+        reason=${why[$name]}
+      fi
+
+      if ! $strong && ! $show_all && (( shown >= 3 )); then
+        (( ++hidden )); continue
+      fi
+      $strong || (( ++shown ))
+      $strong && repo_strong=true && strong_names+=("$name")
+
+      if (( ${+has_local[$name]} && ${+has_remote[$name]} )); then loc="lokal + origin"
+      elif (( ${+has_local[$name]} )); then loc="${Y}lokal saja${N}${D}"
+      else loc="origin saja"; fi
+
+      wt_note=""
+      i=${wt_branch[(Ie)$name]}
+      (( i == 1 )) && wt_note="  ${C}⎇ repo utama (aktif)${N}"
+      (( i > 1 )) && wt_note="  ${C}⎇ ${wt_path[i]/#$HOME/~}${N}"
+
+      if $merged; then
+        status_txt="${G}sudah ada di ${base_ref#origin/}${N}"
+      elif [ -n "$ahead" ]; then
+        status_txt="${Y}+$ahead commit vs ${base_ref#origin/}${N}"
+      else
+        status_txt=""
+      fi
+      mark="${G}✓${N}"; $strong || mark="${Y}~${N}"
+
+      (( ++total ))
+      picks+=("$name")
+      _gfb_item $total "$mark ${B}$name${N}  ${D}· $loc · $when${N}$wt_note"
+      print -r -- "           ${D}$reason${N}${status_txt:+ ${D}·${N} $status_txt}$([[ -n "$me" && -n "$author" && "$author" != "$me" ]] && print -r -- " ${D}·${N} ${Y}author: $author${N}")"
+      print -r -- "           ${D}$h ${subj[1,60]}${N}"
+    done
+    (( hidden )) && _gfb_note "+$hidden kandidat lemah lagi (gfbrel -a)"
+
+    if $repo_strong; then
+      [ -n "${aliases[r]}" ] && hit_aliases+=("${aliases[r]}")
+    else
+      weak_repos+=("${aliases[r]:-${labels[r]}}")
+    fi
+  done
+
+  # ── Ringkasan ──
+  local strong_repos=$(( ${#dirs} - ${#misses} - ${#weak_repos} ))
+  _gfb_sec "Ringkasan"
+  _gfb_kv "✓ kuat" "$strong_repos repo"
+  (( ${#weak_repos} )) && _gfb_kv "~ lemah" "${#weak_repos} repo ${D}(${(j:, :)weak_repos})${N}"
+  _gfb_kv "tidak ada" "${#misses} repo"
+  (( ${#misses} )) && _gfb_note "${(j:, :)misses}"
+
+  if (( total == 0 )); then
+    print
+    _gfb_warn "Tidak ada branch terkait di repo lain."
+    if ! $do_fetch; then
+      if $explicit; then _gfb_hint "gfbrel -f $kw" "fetch origin dulu, mungkin branch-nya baru di-push"
+      else _gfb_hint "gfbrel -f" "fetch origin dulu, mungkin branch-nya baru di-push"; fi
+    fi
+    print
+    return 1
+  fi
+
+  _gfb_sec "Langkah berikut"
+  local target="<branch>"
+  (( ${#strong_names} )) && [[ -z "${(u)strong_names:#$kw}" ]] && target=$kw
+  if [ -n "$ws" ] && (( ${#hit_aliases} )); then
+    _gfb_hint "gfbwt ws add $target ${hit_aliases[*]}" "buka di workspace"
+  else
+    _gfb_hint "cd <repo> && gfbwt add $target" "buka sebagai worktree"
+  fi
+  _gfb_hint "gfbrel -i <repo> -a" "lihat semua kandidat satu repo"
+
+  local pick
+  _gfb_ask pick "Copy nama branch ke clipboard?" "(nomor, Enter = lewati)"
+  if [[ "$pick" == <-> ]] && (( pick >= 1 && pick <= total )); then
+    _gfb_copy "${picks[pick]}"
+  elif [ -n "$pick" ]; then
+    _gfb_warn "Nomor tidak valid: $pick"
+  fi
+  print
+}
+_gfbrel() {
+  _arguments -s \
+    '-f[fetch origin dulu]' '-a[semua kandidat lemah]' '-i[repo tertentu]:repo (alias/folder, pisah koma):' \
+    '-h[bantuan]' '1:branch / keyword / ID:_gfb_branches'
+}
+(( $+functions[compdef] )) && compdef _gfbrel gfbrel
+
+# ════════════════════════════════════════════════════════════════════
 # gfbconflict — cek conflict antar branch tanpa benar-benar merge
 #   gfbconflict master kiki/feat/SP-829 kiki/feat/SP-927
 # ════════════════════════════════════════════════════════════════════
@@ -7064,6 +7430,7 @@ gfbmain() {
   _gfb_opt "gfbpropen"    "buat PR ke sandbox / master (base diingat per repo)"
   _gfb_opt "gfblarklink"  "link Lark (Story & Issue) dari nama branch"
   _gfb_opt "gfblarkbranch" "branch terkait dari link/ID Lark (semua repo workspace)"
+  _gfb_opt "gfbrel"       "branch kembaran di project lain (nama/ID/kata mirip)"
 
   _gfb_sec "Konvensi"
   _gfb_opt "@"            "nama branch aktif (\".\" cara lama juga masih jalan)"

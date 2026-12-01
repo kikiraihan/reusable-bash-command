@@ -181,6 +181,26 @@ gfblarkbranch -x 24805879    # tanpa fetch origin
   status merged ke base, dan worktree kalau sedang terbuka. Bisa copy nama branch ke clipboard.
 - Di dalam workspace multi-repo (`.gfbwt-ws`), semua repo dicari sekaligus (fetch paralel).
 
+**`gfbrel`** — cari branch "kembaran" di project lain, untuk deliver/deploy fitur lintas repo
+
+```bash
+gfbrel                       # pakai nama branch aktif
+gfbrel 24095231              # ID ticket / keyword / nama branch
+gfbrel -f                    # fetch origin semua repo dulu (paralel)
+gfbrel -i pg,mono            # repo tertentu saja (alias .gfbwt-ws / nama folder)
+gfbrel -a                    # semua kandidat lemah (default maks 3 per repo)
+```
+
+- Repo yang dicari: semua repo di `.gfbwt-ws` kalau ada, selain itu semua repo git yang bersebelahan
+  dengan repo utama. Repo ini sendiri dilewati. Tidak bergantung pada worktree: yang dibaca ref
+  lokal + `origin`, worktree hanya info tambahan.
+- **✓ kuat**: nama sama persis, ID ticket sama (`24095231` / `SP-900`), atau nama sama dengan prefix beda.
+  **~ lemah**: hanya kata yang mirip, atau semua commit sudah ada di base dan commit terakhir > 14 hari
+  (kemungkinan branch lama yang kebetulan namanya sama).
+- Tiap kandidat menampilkan bukti: lokal/origin, worktree / aktif di repo utama, `+N commit vs base`
+  (atau sudah ada di base), commit terakhir, dan author kalau bukan kamu. Ringkasan di akhir menyebut
+  repo mana yang tidak punya branch terkait.
+
 **`gfbwt`** — kelola git worktree: 1 branch = 1 folder, kerjakan beberapa branch sekaligus tanpa stash/checkout
 
 ```bash
