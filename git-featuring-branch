@@ -3598,6 +3598,7 @@ _gfblarkbranch() {
 #   gfblarkcomment --pr https://github.com/org/repo/pull/12  → link PR tertentu
 #   gfblarkcomment --ai                                  → isi komentar per ticket dibuat AI
 #   gfblarkcomment -n                                    → preview saja, tidak dikirim
+#   gfblarkcomment -t fixed                              → topik komentar (fixed, added-feature, finished, …)
 # ════════════════════════════════════════════════════════════════════
 # Space Meegle untuk ID tanpa link (override per repo: git config gfb.larkspace <simple_name>)
 GFB_LARK_DEFAULT_SPACE=spd
@@ -3617,6 +3618,8 @@ _gfblarkcomment_usage() {
   _gfb_sec "Opsi"
   _gfb_opt "-H, --head <b>" "branch sumber commit, default branch aktif (@)"
   _gfb_opt "-b, --base <b>" "base pembanding commit, default base master gfbpropen"
+  _gfb_opt "-t, --topic <x>" "topik: fixed, added-feature, finished, in-progress, update"
+  _gfb_opt "" "atau teks bebas; tanpa -t → ditanya (Enter = tebakan dari nama branch)"
   _gfb_opt "--pr <url>" "link PR (bisa diulang); default PR terbuka dari head (gh)"
   _gfb_opt "-s, --space <x>" "space Meegle untuk ID tanpa link (default: spd)"
   _gfb_opt "--ai" "isi komentar per ticket dibuat AI dari commit + ticket"
@@ -3628,6 +3631,7 @@ _gfblarkcomment_usage() {
   _gfb_sec "Contoh"
   _gfb_ex "gfblarkcomment" "ticket dari nama branch aktif"
   _gfb_ex "gfblarkcomment 25117377 25126312" "dua ticket, isi sama"
+  _gfb_ex "gfblarkcomment -t fixed" "topik langsung, tanpa ditanya"
   _gfb_ex "gfblarkcomment --ai" "AI pilih commit yang relevan per ticket"
   _gfb_ex "gfblarkcomment -b dev_sprint_9a" "commit dibanding sprint, bukan master"
   _gfb_ex "gfblarkcomment --pr https://github.com/o/r/pull/12" "PR tertentu"
@@ -3655,8 +3659,20 @@ print(v)
 ' "$1" "$2" 2>/dev/null
 }
 
+# Label topik komentar: _gfblarkcomment_topic_label <nomor | alias | teks bebas>
+_gfblarkcomment_topic_label() {
+  case ${(L)1} in
+    1|fix|fixed) print -r -- "Fixed" ;;
+    2|feat|feature|added|added-feature) print -r -- "Added feature" ;;
+    3|done|finish|finished) print -r -- "Finished" ;;
+    4|wip|progress|in-progress) print -r -- "In progress" ;;
+    5|update) print -r -- "Update" ;;
+    *) print -r -- "$1" ;;
+  esac
+}
+
 gfblarkcomment() {
-  local head='' base='' space='' provider=groq model='' ai='' force='' dry='' ch
+  local head='' base='' space='' topic='' provider=groq model='' ai='' force='' dry='' ch
   local -a inputs prs
 
   while (( $# )); do
@@ -3666,6 +3682,7 @@ gfblarkcomment() {
       -b|--base) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh nama branch"; return 1; }; base=$(_gfb_ref "$2"); shift ;;
       --pr) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh link PR"; return 1; }; prs+=("$2"); shift ;;
       -s|--space) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh simple_name space"; return 1; }; space=$2; shift ;;
+      -t|--topic) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh topik (mis. fixed)"; return 1; }; topic=$2; shift ;;
       --ai) ai=1 ;;
       -p|--provider) provider=$2; shift ;;
       -m|--model) model=$2; shift ;;
@@ -3786,6 +3803,28 @@ gfblarkcomment() {
     _gfb_item "$i" "${B}${t_id[i]}${N}  ${t_name[i]}  ${D}[${t_status[i]:-?}]${N}"
   done
 
+  # ── topik komentar: -t → tanya (Enter = tebakan dari nama branch); -f tanpa -t → tebakan ──
+  local topic_rec=5
+  [[ "$head" == *fix* ]] && topic_rec=1
+  [[ "$head" == *feat* ]] && topic_rec=2
+  if [ -z "$topic" ]; then
+    if [ -n "$force" ]; then
+      topic=$topic_rec
+    else
+      _gfb_sec "Topik komentar"
+      _gfb_item 1 "fixed          ${D}bug sudah diperbaiki${N}"
+      _gfb_item 2 "added-feature  ${D}fitur baru ditambahkan${N}"
+      _gfb_item 3 "finished       ${D}pekerjaan selesai${N}"
+      _gfb_item 4 "in-progress    ${D}masih dikerjakan${N}"
+      _gfb_item 5 "update         ${D}update umum${N}"
+      _gfb_ask topic "Pilih topik" "(1-5 / ketik sendiri, Enter = $topic_rec)"
+      [ -z "$topic" ] && topic=$topic_rec
+    fi
+  fi
+  local topic_label
+  topic_label=$(_gfblarkcomment_topic_label "$topic")
+  _gfb_kv "topik" "$topic_label"
+
   # ── commit & PR ──
   local commits
   commits=$(git log --no-merges --reverse --format='- `%h` %s' "$base_ref..$head" 2>/dev/null)
@@ -3816,7 +3855,7 @@ gfblarkcomment() {
   local footer="**Branch:** \`$head\` (repo \`$repo_name\`)"
   [ -n "$pr_lines" ] && footer+=$'\n\n'"**PR:**"$'\n'"$pr_lines"
 
-  local template="**Update** dari branch \`$head\`"
+  local template="**$topic_label** dari branch \`$head\`"
   [ -n "$commits" ] && template+=$'\n\n'"**Commits** (vs \`$base\`):"$'\n'"$commits"
   template+=$'\n\n'"$footer"
 
@@ -3840,7 +3879,7 @@ $commit_detail
 Rules:
 - Use ONLY commits relevant to this ticket; ignore unrelated ones. If none are clearly relevant, say so in one line.
 - Write in the same language as the ticket title. Markdown, concise, no more than 150 words.
-- Structure: first line bold status (e.g. **Fixed** / **In progress**), then 1-3 bullets for root cause and fix, then a line **Commits:** with the relevant commits as list items: - \`<hash>\` <subject>.
+- Structure: first line exactly **$topic_label** (keep this wording), then 1-3 bullets for root cause and fix, then a line **Commits:** with the relevant commits as list items: - \`<hash>\` <subject>.
 - Do not invent anything not stated in the commits. Do not add PR links, branch names, greetings or a title."
       _gfb_step "Generate komentar ticket ${t_id[i]} ($provider · $model)…"
       if res=$(_gfb_ai_generate "$provider" "$model" "$prompt"); then
@@ -3904,6 +3943,7 @@ _gfblarkcomment() {
     {-H,--head}'[branch sumber]:head:_gfb_branches' \
     {-b,--base}'[base pembanding]:base:_gfb_branches' \
     '*--pr[link PR]:url:' {-s,--space}'[space Meegle]:space:' \
+    {-t,--topic}'[topik komentar]:topik:(fixed added-feature finished in-progress update)' \
     '--ai[isi komentar dari AI]' \
     {-p,--provider}'[provider AI]:provider:(groq gemini)' {-m,--model}'[model AI]:model:' \
     {-f,--force}'[tanpa konfirmasi]' {-n,--dry-run}'[preview saja]' {-h,--help}'[bantuan]' \

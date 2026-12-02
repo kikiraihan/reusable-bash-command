@@ -189,6 +189,7 @@ gfblarkcomment                      # ticket dari ID di nama branch aktif (mis. 
 gfblarkcomment https://project.larksuite.com/spd/issue/detail/25126312
 gfblarkcomment 25117377 25126312    # beberapa ticket sekaligus (branch general)
 gfblarkcomment --ai                 # isi komentar per ticket dibuat AI (commit yang relevan saja)
+gfblarkcomment -t fixed             # topik langsung: fixed / added-feature / finished / in-progress / update
 gfblarkcomment -b dev_sprint_9a     # commit dibanding sprint, bukan master
 gfblarkcomment --pr https://github.com/org/repo/pull/12   # link PR tertentu
 gfblarkcomment -n                   # preview saja, tidak dikirim
@@ -196,6 +197,7 @@ gfblarkcomment -n                   # preview saja, tidak dikirim
 
 - **Ticket**: argumen (link / ID) → ID di nama branch (angka ≥ 7 digit) → kalau tidak ada, ditanya link/ID-nya (bisa lebih dari satu, pisahkan spasi). Link di-decode dengan `meegle url decode`; ID tanpa link memakai space `spd` (ubah per repo: `git config gfb.larkspace <simple_name>`, atau `-s`).
 - **Isi komentar**: daftar commit `origin/<base>..<head>` (base default = base master yang diingat `gfbpropen`), branch & repo, dan PR terbuka dari head (`gh pr list`) atau `--pr`. Dengan `--ai`, AI menulis status + root cause/fix dari commit yang relevan dengan judul & deskripsi ticket; link PR tetap ditambahkan apa adanya.
+- **Topik** (baris pertama komentar, mis. **Fixed**): `-t fixed | added-feature | finished | in-progress | update` atau teks bebas (`-t "Ready for QA"`). Tanpa `-t` selalu ditanya (1–5 / ketik sendiri); Enter = tebakan dari nama branch (`fix` → fixed, `feat` → added-feature, selain itu update). Dengan `-f` tanpa `-t` langsung pakai tebakan itu. Mode `--ai` juga memakai topik ini.
 - Tiap ticket di-preview: `[y]a / [e]dit ($EDITOR) / [s]kip / [n]batal`; `-f` kirim tanpa konfirmasi.
 - **Wajib `meegle` CLI** yang sudah login (`meegle auth login`); kalau tidak ada / belum login → error.
 
