@@ -166,6 +166,7 @@ gfbpropen --set-sandbox dev_sprint_9a   # set ingatan manual (juga --set-master,
 - **Cek conflict**: sebelum push & buat PR, branch disimulasikan merge ke base yang sudah di-pull via `git merge-tree --write-tree` (tidak menyentuh working tree / index). Kalau ada conflict, proses **dibatalkan** (juga dengan `-f`), daftar file conflict ditampilkan beserta saran penyelesaian (`git merge origin/<base>` atau `gfb -pm <base> <branch-fix-conflict>/@`). Ikut berjalan saat dry-run (`-n`). Butuh git ≥ 2.38.
 - Semua langkah dikonfirmasi, kecuali `-f`. Kalau AI gagal, judul & deskripsi diambil dari daftar commit (`--no-ai` untuk langsung begitu).
 - Butuh `gh auth login` dan `GROQ_API_KEY` / `GEMINI_API_KEY` (lihat `gfbpr -h`).
+- **Ticket Meegle**: setelah PR ke **master** dibuat (atau ternyata sudah terbuka), ditawarkan komentar update ke ticket via `gfblark`. `--lark` = langsung jalan (juga untuk sandbox), `--no-lark` = tidak ditawarkan. Dengan `-f` tidak ditanya, hanya ditampilkan perintah `gfblark`-nya. Kalau `meegle` CLI tidak ada, langkah ini dilewati.
 
 **`gfblarkbranch`** — kebalikan `gfblarklink`: dari link/ID ticket Lark → branch terkait
 
@@ -180,6 +181,23 @@ gfblarkbranch -x 24805879    # tanpa fetch origin
 - Menampilkan branch yang namanya memuat ID (dicocokkan utuh), lokal/origin, kapan terakhir commit,
   status merged ke base, dan worktree kalau sedang terbuka. Bisa copy nama branch ke clipboard.
 - Di dalam workspace multi-repo (`.gfbwt-ws`), semua repo dicari sekaligus (fetch paralel).
+
+**`gfblark`** — kirim komentar update (commit + PR) ke ticket Meegle/Lark via `meegle` CLI
+
+```bash
+gfblark                      # ticket dari ID di nama branch aktif (mis. ...-24368313)
+gfblark https://project.larksuite.com/spd/issue/detail/25126312
+gfblark 25117377 25126312    # beberapa ticket sekaligus (branch general)
+gfblark --ai                 # isi komentar per ticket dibuat AI (commit yang relevan saja)
+gfblark -b dev_sprint_9a     # commit dibanding sprint, bukan master
+gfblark --pr https://github.com/org/repo/pull/12   # link PR tertentu
+gfblark -n                   # preview saja, tidak dikirim
+```
+
+- **Ticket**: argumen (link / ID) → ID di nama branch (angka ≥ 7 digit) → kalau tidak ada, ditanya link/ID-nya (bisa lebih dari satu, pisahkan spasi). Link di-decode dengan `meegle url decode`; ID tanpa link memakai space `spd` (ubah per repo: `git config gfb.larkspace <simple_name>`, atau `-s`).
+- **Isi komentar**: daftar commit `origin/<base>..<head>` (base default = base master yang diingat `gfbpropen`), branch & repo, dan PR terbuka dari head (`gh pr list`) atau `--pr`. Dengan `--ai`, AI menulis status + root cause/fix dari commit yang relevan dengan judul & deskripsi ticket; link PR tetap ditambahkan apa adanya.
+- Tiap ticket di-preview: `[y]a / [e]dit ($EDITOR) / [s]kip / [n]batal`; `-f` kirim tanpa konfirmasi.
+- **Wajib `meegle` CLI** yang sudah login (`meegle auth login`); kalau tidak ada / belum login → error.
 
 **`gfbrel`** — cari branch "kembaran" di project lain, untuk deliver/deploy fitur lintas repo
 
