@@ -3715,6 +3715,8 @@ gfblarkcomment() {
     _gfb_note "Jalankan: meegle auth login" >&2
     return 1
   fi
+  local lark_host
+  lark_host=$(_gfblarkcomment_json "$auth" 'd["host"]') || lark_host=project.larksuite.com
   if [ -n "$ai" ]; then
     [ -z "$model" ] && { model=$(_gfb_ai_model "$provider") || return 1; }
     _gfb_ai_key "$provider" || return 1
@@ -3761,7 +3763,7 @@ gfblarkcomment() {
   fi
 
   local -A pk_cache
-  local -a t_pk t_id t_name t_status t_desc
+  local -a t_pk t_id t_name t_status t_desc t_url
   local in sp id dec pj wi pk name
   _gfb_step "Cek ticket di Meegle…"
   for in in "${inputs[@]}"; do
@@ -3794,6 +3796,7 @@ gfblarkcomment() {
     t_pk+=("$pk"); t_id+=("$id"); t_name+=("$name")
     t_status+=("$(_gfblarkcomment_json "$wi" 'd["work_item_attribute"]["work_item_status"]["name"]')")
     t_desc+=("$(_gfblarkcomment_json "$wi" 'next((f["value"] for f in d["work_item_fields"] if f["key"] == "description"), "")[:1500]')")
+    t_url+=("https://$lark_host/$sp/$(_gfblarkcomment_json "$wi" 'd["work_item_attribute"]["work_item_type"]["key"]' || print -r -- issue)/detail/$id")
   done
   _gfb_unwait
 
@@ -3919,6 +3922,7 @@ Rules:
     _gfb_unwait
     if [[ "$(_gfblarkcomment_json "$res" 'd["success"]')" == True ]]; then
       (( sent++ )); _gfb_ok "Komentar terkirim ke ticket ${t_id[i]}."
+      _gfb_hint "${t_url[i]}"
     else
       (( failed++ )); _gfb_err "Gagal kirim ke ticket ${t_id[i]}:"
       print -r -- "$res" | head -5 | sed 's/^/    /' >&2
