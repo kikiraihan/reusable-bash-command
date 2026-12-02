@@ -1921,7 +1921,7 @@ $commits"
 #   gfbpropen --master           → ke master terakhir repo ini (juga --prod)
 #   gfbpropen dev_sprint_9a      → base eksplisit (jenis ditebak dari nama)
 #   gfbpropen -dev -f            → tanpa konfirmasi apa pun
-#   gfbpropen --master --lark    → setelah PR, langsung komentar ke ticket Meegle (gfblark)
+#   gfbpropen --master --comment    → setelah PR, langsung komentar ke ticket Meegle (gfblarkcomment)
 # Sebelum push & buat PR, base di-pull dulu (fetch + fast-forward branch lokal <base>),
 # lalu dicek conflict dengan base itu (git merge-tree); pull gagal / ada conflict
 # → proses dibatalkan (juga dengan -f).
@@ -1955,8 +1955,8 @@ _gfbpropen_usage() {
   _gfb_opt "-p, --provider" "AI: groq (default) atau gemini"
   _gfb_opt "-m, --model" "pilih model AI manual"
   _gfb_opt "--no-ai" "judul & deskripsi langsung dari daftar commit"
-  _gfb_opt "--lark" "setelah PR, langsung komentar ke ticket Meegle (gfblark)"
-  _gfb_opt "--no-lark" "jangan tawarkan update ticket Meegle"
+  _gfb_opt "--comment" "setelah PR, langsung komentar ke ticket Meegle (gfblarkcomment)"
+  _gfb_opt "--no-comment" "jangan tawarkan update ticket Meegle"
   _gfb_opt "-f, --force" "tanpa konfirmasi (push, pilih base, isi PR)"
   _gfb_opt "-n, --dry-run" "tampilkan rencana saja"
   _gfb_opt "-h, --help" "bantuan ini"
@@ -1973,10 +1973,10 @@ _gfbpropen_usage() {
   _gfb_ex "gfbpropen -dev -f" "tanpa konfirmasi"
   _gfb_ex "gfbpropen -dev -d -r budi" "draft + reviewer"
   _gfb_ex "gfbpropen -dev -- --label ppob" "opsi tambahan diteruskan ke gh"
-  _gfb_ex "gfbpropen --master --lark" "PR + komentar ke ticket Meegle"
+  _gfb_ex "gfbpropen --master --comment" "PR + komentar ke ticket Meegle"
   _gfb_sec "Ticket Meegle"
   _gfb_note "PR ke master (baru / sudah terbuka) → ditawarkan komentar update ke ticket"
-  _gfb_note "via gfblark (meegle CLI). Dengan -f tidak ditanya, hanya ditampilkan perintahnya."
+  _gfb_note "via gfblarkcomment (meegle CLI). Dengan -f tidak ditanya, hanya ditampilkan perintahnya."
   _gfb_sec "Butuh"
   _gfb_note "gh (gh auth login) + GROQ_API_KEY / GEMINI_API_KEY (lihat gfbpr -h)"
   print
@@ -2142,10 +2142,10 @@ $stat"
   _gfb_ai_generate "$provider" "$model" "$prompt" 0.3
 }
 
-# Setelah PR dibuat / ditemukan: tawarkan komentar update ke ticket Meegle (gfblark).
-# _gfbpropen_offer_lark <kind> <head> <base> <pr-url> <force> <lark: ''|1|0>
-# Default hanya PR ke master yang ditawarkan; --lark = langsung jalan, --no-lark = lewati.
-_gfbpropen_offer_lark() {
+# Setelah PR dibuat / ditemukan: tawarkan komentar update ke ticket Meegle (gfblarkcomment).
+# _gfbpropen_offer_comment <kind> <head> <base> <pr-url> <force> <lark: ''|1|0>
+# Default hanya PR ke master yang ditawarkan; --comment = langsung jalan, --no-comment = lewati.
+_gfbpropen_offer_comment() {
   local kind=$1 head=$2 base=$3 url=$4 force=$5 lark=$6
   [ "$lark" = 0 ] && return 0
   [ "$kind" = master ] || [ "$lark" = 1 ] || return 0
@@ -2155,15 +2155,15 @@ _gfbpropen_offer_lark() {
   fi
   if [ "$lark" != 1 ]; then
     if [ -n "$force" ]; then
-      _gfb_note "update ticket Meegle: gfblark -H $head -b $base${url:+ --pr $url}"
+      _gfb_note "update ticket Meegle: gfblarkcomment -H $head -b $base${url:+ --pr $url}"
       return 0
     fi
-    _gfb_confirm "Update ticket Meegle dengan PR ini? (gfblark)" n || return 0
+    _gfb_confirm "Update ticket Meegle dengan PR ini? (gfblarkcomment)" n || return 0
   fi
   local -a args=(-H "$head" -b "$base")
   [ -n "$url" ] && args+=(--pr "$url")
   [ -n "$force" ] && args+=(-f)
-  gfblark "${args[@]}" || _gfb_warn "Update ticket Meegle gagal / dibatalkan; PR tetap sudah ada."
+  gfblarkcomment "${args[@]}" || _gfb_warn "Update ticket Meegle gagal / dibatalkan; PR tetap sudah ada."
 }
 
 gfbpropen() {
@@ -2186,8 +2186,8 @@ gfbpropen() {
       --no-ai) noai=1 ;;
       -f|--force|-y|--yes) force=1 ;;
       -n|--dry-run) dry=1 ;;
-      --lark) lark=1 ;;
-      --no-lark) lark=0 ;;
+      --comment) lark=1 ;;
+      --no-comment) lark=0 ;;
       --remember) mem_action=show ;;
       --forget) mem_action=forget ;;
       --set-sandbox|--set-master)
@@ -2332,7 +2332,7 @@ gfbpropen() {
     _gfb_hint "${existing##*$'\n'}"
     [ -z "$dry" ] && _gfbpropen_mem_set "$kind" "$base"
     [ -n "$web" ] && gh pr view "${existing##*$'\n'}" --web >/dev/null 2>&1
-    [ -z "$dry" ] && _gfbpropen_offer_lark "$kind" "$head" "$base" "${existing##*$'\n'}" "$force" "$lark"
+    [ -z "$dry" ] && _gfbpropen_offer_comment "$kind" "$head" "$base" "${existing##*$'\n'}" "$force" "$lark"
     print; return 0
   fi
 
@@ -2405,7 +2405,7 @@ gfbpropen() {
     _gfb_bullet "gh pr create --base $base --head $head${draft:+ --draft}${reviewers:+ --reviewer ${(j:,:)reviewers}} ${passthru[*]}"
     _gfb_bullet "ingat base $kind repo ini → $base"
     if [ "$lark" != 0 ] && { [ "$kind" = master ] || [ "$lark" = 1 ]; }; then
-      _gfb_bullet "$([ "$lark" = 1 ] && print -r -- 'komentar' || print -r -- 'tawarkan komentar') update ke ticket Meegle (gfblark)"
+      _gfb_bullet "$([ "$lark" = 1 ] && print -r -- 'komentar' || print -r -- 'tawarkan komentar') update ke ticket Meegle (gfblarkcomment)"
     fi
     print; return 0
   fi
@@ -2493,7 +2493,7 @@ $(git log --reverse --no-merges --format='- %s' "origin/$base..$head")"
   _gfb_hint "$url"
   _gfb_note "base $kind repo ini diingat: $base"
   [ -n "$web" ] && [ -n "$url" ] && gh pr view "$url" --web >/dev/null 2>&1
-  _gfbpropen_offer_lark "$kind" "$head" "$base" "$url" "$force" "$lark"
+  _gfbpropen_offer_comment "$kind" "$head" "$base" "$url" "$force" "$lark"
   print
 }
 
@@ -2507,7 +2507,7 @@ _gfbpropen() {
     {-r,--reviewer}'[reviewer]:reviewer:' \
     {-p,--provider}'[provider AI]:provider:(groq gemini)' {-m,--model}'[model AI]:model:' \
     '--no-ai[tanpa AI]' {-f,--force}'[tanpa konfirmasi]' {-n,--dry-run}'[dry-run]' \
-    '(--no-lark)--lark[komentar ke ticket Meegle setelah PR]' '(--lark)--no-lark[jangan tawarkan update ticket]' \
+    '(--no-comment)--comment[komentar ke ticket Meegle setelah PR]' '(--comment)--no-comment[jangan tawarkan update ticket]' \
     '--remember[tampilkan ingatan base]' '--forget[hapus ingatan base]' \
     '--set-sandbox[set base sandbox]:base:_gfb_branches' '--set-master[set base master]:base:_gfb_branches' \
     {-h,--help}'[bantuan]' \
@@ -3590,20 +3590,20 @@ _gfblarkbranch() {
 (( $+functions[compdef] )) && compdef _gfblarkbranch gfblarkbranch
 
 # ════════════════════════════════════════════════════════════════════
-# gfblark — kirim komentar update (commit + PR) ke ticket Meegle/Lark via meegle CLI
+# gfblarkcomment — kirim komentar update (commit + PR) ke ticket Meegle/Lark via meegle CLI
 # Ticket diambil dari ID di nama branch; kalau tidak ada, ditanya link-nya.
-#   gfblark                                       → ticket dari nama branch aktif
-#   gfblark https://project.larksuite.com/spd/issue/detail/25126312
-#   gfblark 25117377 25126312                     → beberapa ticket sekaligus
-#   gfblark --pr https://github.com/org/repo/pull/12  → link PR tertentu
-#   gfblark --ai                                  → isi komentar per ticket dibuat AI
-#   gfblark -n                                    → preview saja, tidak dikirim
+#   gfblarkcomment                                       → ticket dari nama branch aktif
+#   gfblarkcomment https://project.larksuite.com/spd/issue/detail/25126312
+#   gfblarkcomment 25117377 25126312                     → beberapa ticket sekaligus
+#   gfblarkcomment --pr https://github.com/org/repo/pull/12  → link PR tertentu
+#   gfblarkcomment --ai                                  → isi komentar per ticket dibuat AI
+#   gfblarkcomment -n                                    → preview saja, tidak dikirim
 # ════════════════════════════════════════════════════════════════════
 # Space Meegle untuk ID tanpa link (override per repo: git config gfb.larkspace <simple_name>)
 GFB_LARK_DEFAULT_SPACE=spd
 
-_gfblark_usage() {
-  _gfb_head "gfblark" "komentar update ke ticket Meegle (commit + PR)"
+_gfblarkcomment_usage() {
+  _gfb_head "gfblarkcomment" "komentar update ke ticket Meegle (commit + PR)"
   _gfb_sec "Untuk apa"
   _gfb_text "Kirim komentar ke ticket Meegle/Lark berisi daftar commit branch (dibanding"
   _gfb_text "base) dan link PR yang sedang terbuka, lewat meegle CLI. Ticket diambil dari"
@@ -3611,7 +3611,7 @@ _gfblark_usage() {
   _gfb_text "kamu diminta link / ID ticket-nya (bisa lebih dari satu)."
   _gfb_text "Setiap komentar di-preview dulu: [y]a / [e]dit / [s]kip / [n]batal."
   _gfb_sec "Pemakaian"
-  _gfb_use "gfblark [link | id ...] [opsi]"
+  _gfb_use "gfblarkcomment [link | id ...] [opsi]"
   _gfb_sec "Argumen"
   _gfb_opt "[link | id ...]" "link detail ticket atau ID; default dari nama branch"
   _gfb_sec "Opsi"
@@ -3626,11 +3626,11 @@ _gfblark_usage() {
   _gfb_opt "-n, --dry-run" "preview saja, tidak dikirim"
   _gfb_opt "-h, --help" "bantuan ini"
   _gfb_sec "Contoh"
-  _gfb_ex "gfblark" "ticket dari nama branch aktif"
-  _gfb_ex "gfblark 25117377 25126312" "dua ticket, isi sama"
-  _gfb_ex "gfblark --ai" "AI pilih commit yang relevan per ticket"
-  _gfb_ex "gfblark -b dev_sprint_9a" "commit dibanding sprint, bukan master"
-  _gfb_ex "gfblark --pr https://github.com/o/r/pull/12" "PR tertentu"
+  _gfb_ex "gfblarkcomment" "ticket dari nama branch aktif"
+  _gfb_ex "gfblarkcomment 25117377 25126312" "dua ticket, isi sama"
+  _gfb_ex "gfblarkcomment --ai" "AI pilih commit yang relevan per ticket"
+  _gfb_ex "gfblarkcomment -b dev_sprint_9a" "commit dibanding sprint, bukan master"
+  _gfb_ex "gfblarkcomment --pr https://github.com/o/r/pull/12" "PR tertentu"
   _gfb_sec "Catatan"
   _gfb_note "Ditawarkan otomatis oleh gfbpropen setelah PR ke master (lihat gfbpropen -h)."
   _gfb_note "Space default per repo: git config gfb.larkspace <simple_name>"
@@ -3639,9 +3639,9 @@ _gfblark_usage() {
   print
 }
 
-# Ambil nilai dari JSON: _gfblark_json '<json>' '<ekspresi python, data = d>'
+# Ambil nilai dari JSON: _gfblarkcomment_json '<json>' '<ekspresi python, data = d>'
 # return 1 kalau JSON tidak valid / key tidak ada / nilainya kosong.
-_gfblark_json() {
+_gfblarkcomment_json() {
   python3 -c '
 import sys, json
 try:
@@ -3655,17 +3655,17 @@ print(v)
 ' "$1" "$2" 2>/dev/null
 }
 
-gfblark() {
+gfblarkcomment() {
   local head='' base='' space='' provider=groq model='' ai='' force='' dry='' ch
   local -a inputs prs
 
   while (( $# )); do
     case $1 in
-      -h|--help) _gfblark_usage; return 0 ;;
-      -H|--head) [ -z "$2" ] && { _gfb_bad gfblark "$1 butuh nama branch"; return 1; }; head=$(_gfb_ref "$2"); shift ;;
-      -b|--base) [ -z "$2" ] && { _gfb_bad gfblark "$1 butuh nama branch"; return 1; }; base=$(_gfb_ref "$2"); shift ;;
-      --pr) [ -z "$2" ] && { _gfb_bad gfblark "$1 butuh link PR"; return 1; }; prs+=("$2"); shift ;;
-      -s|--space) [ -z "$2" ] && { _gfb_bad gfblark "$1 butuh simple_name space"; return 1; }; space=$2; shift ;;
+      -h|--help) _gfblarkcomment_usage; return 0 ;;
+      -H|--head) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh nama branch"; return 1; }; head=$(_gfb_ref "$2"); shift ;;
+      -b|--base) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh nama branch"; return 1; }; base=$(_gfb_ref "$2"); shift ;;
+      --pr) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh link PR"; return 1; }; prs+=("$2"); shift ;;
+      -s|--space) [ -z "$2" ] && { _gfb_bad gfblarkcomment "$1 butuh simple_name space"; return 1; }; space=$2; shift ;;
       --ai) ai=1 ;;
       -p|--provider) provider=$2; shift ;;
       -m|--model) model=$2; shift ;;
@@ -3677,7 +3677,7 @@ gfblark() {
             case $ch in f|y) force=1 ;; n) dry=1 ;; esac
           done
         else
-          _gfb_bad gfblark "Flag tidak dikenal: $1"; return 1
+          _gfb_bad gfblarkcomment "Flag tidak dikenal: $1"; return 1
         fi ;;
       *) inputs+=("$1") ;;
     esac
@@ -3693,7 +3693,7 @@ gfblark() {
   _gfb_repo || return 1
   local auth
   auth=$(meegle auth status --format json 2>/dev/null)
-  if [[ "$(_gfblark_json "$auth" 'd["authenticated"]')" != True ]]; then
+  if [[ "$(_gfblarkcomment_json "$auth" 'd["authenticated"]')" != True ]]; then
     _gfb_err "meegle belum login (atau sesi habis)."
     _gfb_note "Jalankan: meegle auth login" >&2
     return 1
@@ -3713,17 +3713,17 @@ gfblark() {
   local base_ref="origin/$base"
   git rev-parse -q --verify "$base_ref^{commit}" >/dev/null || base_ref=$base
   if ! git rev-parse -q --verify "$base_ref^{commit}" >/dev/null; then
-    _gfb_bad gfblark "Base '$base' tidak ditemukan (lokal maupun origin)."; return 1
+    _gfb_bad gfblarkcomment "Base '$base' tidak ditemukan (lokal maupun origin)."; return 1
   fi
   if ! git rev-parse -q --verify "$head^{commit}" >/dev/null; then
-    _gfb_bad gfblark "Branch '$head' tidak ditemukan."; return 1
+    _gfb_bad gfblarkcomment "Branch '$head' tidak ditemukan."; return 1
   fi
 
   local B D N G R Y C M; _gfb_pal
   local repo_name=${${$(git remote get-url origin 2>/dev/null)%.git}##*[:/]}
   [ -z "$repo_name" ] && repo_name=${$(git rev-parse --show-toplevel):t}
 
-  _gfb_head "gfblark" "komentar update ke ticket Meegle"
+  _gfb_head "gfblarkcomment" "komentar update ke ticket Meegle"
   _gfb_kv "branch" "$head"
   _gfb_kv "base" "$base_ref"
 
@@ -3750,11 +3750,11 @@ gfblark() {
   for in in "${inputs[@]}"; do
     if [[ "$in" == http* ]]; then
       dec=$(meegle url decode --url "$in" --format json 2>/dev/null)
-      if [[ "$(_gfblark_json "$dec" 'd["url_kind"]')" != workitem_detail ]]; then
+      if [[ "$(_gfblarkcomment_json "$dec" 'd["url_kind"]')" != workitem_detail ]]; then
         _gfb_unwait; _gfb_err "Bukan link detail ticket: $in"; return 1
       fi
-      sp=$(_gfblark_json "$dec" 'd["simple_name"]')
-      id=$(_gfblark_json "$dec" 'd["work_item_id"]')
+      sp=$(_gfblarkcomment_json "$dec" 'd["simple_name"]')
+      id=$(_gfblarkcomment_json "$dec" 'd["work_item_id"]')
     elif [[ "$in" =~ '^[0-9]+$' ]]; then
       sp=$space; id=$in
     else
@@ -3764,19 +3764,19 @@ gfblark() {
     pk=${pk_cache[$sp]}
     if [ -z "$pk" ]; then
       pj=$(meegle project search --project-key "$sp" --format json 2>/dev/null)
-      if ! pk=$(_gfblark_json "$pj" 'd["projects"][0]["project_key"]'); then
+      if ! pk=$(_gfblarkcomment_json "$pj" 'd["projects"][0]["project_key"]'); then
         _gfb_unwait; _gfb_err "Space Meegle '$sp' tidak ditemukan / tidak ada akses."; return 1
       fi
       pk_cache[$sp]=$pk
     fi
 
     wi=$(meegle workitem get --project-key "$pk" --work-item-id "$id" --format json 2>/dev/null)
-    if ! name=$(_gfblark_json "$wi" 'd["work_item_attribute"]["work_item_name"]'); then
+    if ! name=$(_gfblarkcomment_json "$wi" 'd["work_item_attribute"]["work_item_name"]'); then
       _gfb_unwait; _gfb_err "Ticket $id tidak ditemukan di space $sp (atau tidak ada akses)."; return 1
     fi
     t_pk+=("$pk"); t_id+=("$id"); t_name+=("$name")
-    t_status+=("$(_gfblark_json "$wi" 'd["work_item_attribute"]["work_item_status"]["name"]')")
-    t_desc+=("$(_gfblark_json "$wi" 'next((f["value"] for f in d["work_item_fields"] if f["key"] == "description"), "")[:1500]')")
+    t_status+=("$(_gfblarkcomment_json "$wi" 'd["work_item_attribute"]["work_item_status"]["name"]')")
+    t_desc+=("$(_gfblarkcomment_json "$wi" 'next((f["value"] for f in d["work_item_fields"] if f["key"] == "description"), "")[:1500]')")
   done
   _gfb_unwait
 
@@ -3825,7 +3825,7 @@ gfblark() {
 
   # ── preview + kirim per ticket ──
   local content ans res prompt tmp sent=0 failed=0 skipped=0
-  tmp=$(mktemp -t gfblark) || return 1
+  tmp=$(mktemp -t gfblarkcomment) || return 1
   for (( i = 1; i <= ${#t_id}; i++ )); do
     content=$template
     if [ -n "$ai" ] && [ -n "$commit_detail" ]; then
@@ -3878,7 +3878,7 @@ Rules:
     res=$(meegle comment add --project-key "${t_pk[i]}" --work-item-id "${t_id[i]}" \
       --content "$content" --format json 2>&1)
     _gfb_unwait
-    if [[ "$(_gfblark_json "$res" 'd["success"]')" == True ]]; then
+    if [[ "$(_gfblarkcomment_json "$res" 'd["success"]')" == True ]]; then
       (( sent++ )); _gfb_ok "Komentar terkirim ke ticket ${t_id[i]}."
     else
       (( failed++ )); _gfb_err "Gagal kirim ke ticket ${t_id[i]}:"
@@ -3899,7 +3899,7 @@ Rules:
   (( failed == 0 ))
 }
 
-_gfblark() {
+_gfblarkcomment() {
   _arguments -s \
     {-H,--head}'[branch sumber]:head:_gfb_branches' \
     {-b,--base}'[base pembanding]:base:_gfb_branches' \
@@ -3909,7 +3909,7 @@ _gfblark() {
     {-f,--force}'[tanpa konfirmasi]' {-n,--dry-run}'[preview saja]' {-h,--help}'[bantuan]' \
     '*:link atau ID ticket:'
 }
-(( $+functions[compdef] )) && compdef _gfblark gfblark
+(( $+functions[compdef] )) && compdef _gfblarkcomment gfblarkcomment
 
 # ════════════════════════════════════════════════════════════════════
 # gfbrel — cari branch "kembaran" di project lain (fitur lintas repo)
@@ -7791,7 +7791,7 @@ gfbmain() {
   _gfb_opt "gfbpropen"    "buat PR ke sandbox / master (base diingat per repo)"
   _gfb_opt "gfblarklink"  "link Lark (Story & Issue) dari nama branch"
   _gfb_opt "gfblarkbranch" "branch terkait dari link/ID Lark (semua repo workspace)"
-  _gfb_opt "gfblark"      "komentar update (commit + PR) ke ticket Meegle"
+  _gfb_opt "gfblarkcomment"      "komentar update (commit + PR) ke ticket Meegle"
   _gfb_opt "gfbrel"       "branch kembaran di project lain (nama/ID/kata mirip)"
 
   _gfb_sec "Konvensi"
